@@ -15,6 +15,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
 import build, cbca, crawl
+from hf_retry import hf_retry
 
 REPO = "abigailhaddad/cbca-decisions"
 FILE = "data/decisions.parquet"
@@ -43,7 +44,7 @@ def main():
     s = requests.Session()
     # --old PATH tests against a local copy instead of the Hugging Face file
     src = sys.argv[sys.argv.index("--old") + 1] if "--old" in sys.argv else f"https://huggingface.co/datasets/{REPO}/resolve/main/{FILE}"
-    old = pd.read_parquet(src)
+    old = hf_retry(pd.read_parquet, src)
     pages = fetch_pages(s)
     live, rep = build.listing_frame(pages)
 
@@ -105,8 +106,8 @@ def main():
               f"{REPO} (Settings > Secrets and variables > Actions).")
         return
     from huggingface_hub import HfApi
-    HfApi().upload_file(path_or_fileobj=f"{OUT}/decisions.parquet", path_in_repo=FILE, repo_id=REPO,
-                        repo_type="dataset", commit_message=f"Refresh: +{len(added)} rows")
+    hf_retry(HfApi().upload_file, path_or_fileobj=f"{OUT}/decisions.parquet", path_in_repo=FILE, repo_id=REPO,
+             repo_type="dataset", commit_message=f"Refresh: +{len(added)} rows")
 
 
 if __name__ == "__main__":
