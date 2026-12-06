@@ -9,6 +9,7 @@ far fewer rows than the table already holds for it, a row can't be read at all, 
 MAX_NEW PDFs would have to be fetched (rerun the full crawl for that).
 """
 import json, os, sys
+from datetime import date
 
 import pandas as pd
 import requests
@@ -20,6 +21,14 @@ from hf_retry import hf_retry
 REPO = "abigailhaddad/cbca-decisions"
 FILE = "data/decisions.parquet"
 MAX_NEW = 300
+# Rows whose last fetch failed ("HTTP n", "extract failed") are fetched again, this many per run.
+MAX_RETRY = 50
+# The run fails (after uploading what it got) when more than this many fetches in the run hit a transient
+# failure: no answer, 403, 429 or 5xx. A 404 is a dead link, retried but not counted.
+MAX_FETCH_FAILURES = 3
+# Fail when the newest decision on the listings is older than this. Since 2007 CBCA's longest gap between
+# decision dates is 38 days (checked 2026-12-05 on the 6,354 rows), so 60 means it stopped posting or froze.
+STALE_DAYS = 60
 OUT = build.OUT
 
 
@@ -39,8 +48,32 @@ def merge(old, new):
     return pd.concat([old, added], ignore_index=True), added
 
 
+def retry_urls(old, limit=MAX_RETRY):
+    """decision_urls whose stored fetch failed (HTTP n, HTTP None, extract failed), at most `limit`."""
+    st = old.text_status.fillna("")
+    bad = old[(st.str.startswith("HTTP") | (st == "extract failed")) & old.decision_url.notna()]
+    return list(bad.decision_url.drop_duplicates())[:limit]
+
+
+def transient_failures(fetched):
+    """How many of the fetches {url: (record, text)} got no answer, 403, 429 or 5xx."""
+    n = 0
+    for d, _ in fetched.values():
+        st = d.get("status")
+        if st is None or st in (403, 429) or st >= 500:
+            n += 1
+    return n
+
+
+def stale_days(newest, today=None):
+    return ((today or date.today()) - pd.Timestamp(newest).date()).days
+
+
 def main():
     dry = "--dry-run" in sys.argv
+    if not dry and not os.environ.get("HF_TOKEN"):
+        sys.exit("STOP: HF_TOKEN is not set, so this run cannot upload. Add a repo secret HF_TOKEN with write access to "
+                 f"{REPO} (Settings > Secrets and variables > Actions).")
     s = requests.Session()
     # --old PATH tests against a local copy instead of the Hugging Face file
     src = sys.argv[sys.argv.index("--old") + 1] if "--old" in sys.argv else f"https://huggingface.co/datasets/{REPO}/resolve/main/{FILE}"
@@ -66,8 +99,10 @@ def main():
     if len(need) > MAX_NEW:
         sys.exit(f"STOP: {len(need)} new PDFs (> {MAX_NEW}); run the full crawl instead. Nothing uploaded.")
 
+    again = retry_urls(old)
+    print(f"earlier failed fetches to retry: {len(again)}")
     fetched = {}
-    for u in need:
+    for u in need + [u for u in again if u not in need]:
         fetched[u] = crawl.fetch_pdf(u, s)
 
     def lookup(u):
@@ -81,6 +116,13 @@ def main():
 
     if len(new):
         new = build.enrich(new, lookup)
+    # rows whose earlier fetch failed take the new result
+    redo = old.decision_url.isin(set(again))
+    if redo.any():
+        again_rows = build.enrich(old[redo].copy(), lookup)
+        old = old.copy()
+        old.loc[redo, build.ENRICHED] = again_rows[build.ENRICHED]
+    fixed = int(sum(1 for u in again if fetched[u][0].get("status") == 200))
     merged, added = merge(old, new)
     merged = build.finish(merged)
     if len(merged) < len(old):
@@ -88,8 +130,12 @@ def main():
 
     os.makedirs(OUT, exist_ok=True)
     build.write(merged, f"{OUT}/decisions.parquet")
+    failures = transient_failures(fetched)
+    age = stale_days(merged.decision_date.max())
     summ = {"rows": len(merged), "added": len(added), "pdfs_fetched": len(fetched),
+            "retried": len(again), "retried_now_ok": fixed,
             "fetch_failures": sum(1 for d, _ in fetched.values() if d.get("status") != 200),
+            "transient_failures": failures, "newest_decision_age_days": age,
             "parse_problems": len(rep["parse_problems"]), "decision_date_max": merged.decision_date.max()}
     json.dump({**summ, "added_rows": added[["case_number", "decision_date", "party", "listing_page"]].to_dict("records"),
                "parse_problem_list": rep["parse_problems"]}, open(f"{OUT}/summary.json", "w"), indent=1, default=str)
@@ -98,16 +144,19 @@ def main():
     if dry:
         print("dry run: nothing uploaded")
         return
-    if not len(added):
+    if not len(added) and not fixed:
         print("nothing new")
-        return
-    if not os.environ.get("HF_TOKEN"):
-        print("HF_TOKEN is not set: skipping the upload. Add a repo secret HF_TOKEN with write access to "
-              f"{REPO} (Settings > Secrets and variables > Actions).")
-        return
-    from huggingface_hub import HfApi
-    hf_retry(HfApi().upload_file, path_or_fileobj=f"{OUT}/decisions.parquet", path_in_repo=FILE, repo_id=REPO,
-             repo_type="dataset", commit_message=f"Refresh: +{len(added)} rows")
+    else:
+        from huggingface_hub import HfApi
+        hf_retry(HfApi().upload_file, path_or_fileobj=f"{OUT}/decisions.parquet", path_in_repo=FILE, repo_id=REPO,
+                 repo_type="dataset", commit_message=f"Refresh: +{len(added)} rows, {fixed} earlier failed fetches fixed")
+    # Checked after the upload, so what was fetched is kept; the failing run is what alerts the owner.
+    if failures > MAX_FETCH_FAILURES:
+        sys.exit(f"FAILED: {failures} fetches got no answer, 403, 429 or 5xx (limit {MAX_FETCH_FAILURES}); "
+                 "those rows are stored as HTTP errors and retried on the next run")
+    if age > STALE_DAYS:
+        sys.exit(f"FAILED: newest decision is {merged.decision_date.max()}, {age} days old (limit {STALE_DAYS}); "
+                 "CBCA stopped posting or its listing is frozen")
 
 
 if __name__ == "__main__":

@@ -97,3 +97,34 @@ def test_refresh_merge_never_drops_and_keeps_old_text():
     merged, added = refresh.merge(old, new)
     assert list(merged.id) == ["a", "b", "c"] and list(added.id) == ["c"]
     assert merged.set_index("id").text["b"] == "old b"
+
+
+def _old_rows():
+    return pd.DataFrame({"decision_url": ["u1", "u2", "u3", "u4", None, "u1"],
+                         "text_status": ["HTTP 503", "HTTP None", "ok", "extract failed", "no link on listing", "HTTP 503"]})
+
+
+def test_retry_urls_picks_failed_fetches_once_and_respects_the_cap():
+    assert refresh.retry_urls(_old_rows()) == ["u1", "u2", "u4"]
+    assert refresh.retry_urls(_old_rows(), limit=2) == ["u1", "u2"]
+    assert refresh.retry_urls(_old_rows().assign(text_status="ok")) == []
+
+
+def test_transient_failures_ignore_404_and_successes():
+    f = {"a": ({"status": 200}, "t"), "b": ({"status": 404}, None), "c": ({"status": None}, None),
+         "d": ({"status": 503}, None), "e": ({"status": 429}, None)}
+    assert refresh.transient_failures(f) == 3
+
+
+def test_stale_days():
+    from datetime import date
+    assert refresh.stale_days("2026-10-27", date(2026, 12, 5)) == 39
+
+
+def test_refresh_stops_without_hf_token(monkeypatch, capsys):
+    import pytest
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(sys, "argv", ["refresh.py"])
+    with pytest.raises(SystemExit) as e:
+        refresh.main()
+    assert "HF_TOKEN is not set" in str(e.value)
