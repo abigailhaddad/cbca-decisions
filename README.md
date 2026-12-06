@@ -6,7 +6,7 @@ A row is one entry on a listing page: date, case number(s), party, judge, the de
 
 The Armed Services Board of Contract Appeals isn't here. asbca.mil answered every request, robots.txt included, with an Akamai "Access Denied" page, so it wasn't collected.
 
-**Before the daily job can upload, add a repo secret `HF_TOKEN`** with write access to the dataset (Settings > Secrets and variables > Actions). Without it the job runs, says it skipped the upload, and exits cleanly.
+**Before the daily job can upload, add a repo secret `HF_TOKEN`** with write access to the dataset (Settings > Secrets and variables > Actions). Without it the job fails at once.
 
 ## Run it
 

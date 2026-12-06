@@ -2,8 +2,8 @@ name: Refresh CBCA decisions
 
 # Daily 11:25 UTC: fetch CBCA's 8 decision listing pages and the PDF of every new entry (one request a
 # second), add the new rows to the Hugging Face table. Uploads only if something was added.
-# Needs the HF_TOKEN secret (write access to abigailhaddad/cbca-decisions). Without it the run does
-# everything except the upload and says so. A failed run emails the owner.
+# Needs the HF_TOKEN secret (write access to abigailhaddad/cbca-decisions). Without it the run fails
+# at once. A failed run opens (or comments on) a "Refresh failed" issue through the notify job at the bottom.
 
 on:
   schedule:
@@ -31,9 +31,6 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q tests
-      - name: Say when the upload will be skipped
-        if: ${{ env.HF_TOKEN == '' }}
-        run: echo "::warning::HF_TOKEN is not set, so this run will not upload. Add it under Settings > Secrets and variables > Actions."
       - name: Fetch, merge, upload
         run: python src/refresh.py
       - name: Summary
@@ -72,13 +69,13 @@ jobs:
             git push
           fi
 
-      # Same pattern as opm-cba-archive: one open issue per kind of failure, commented on again by later failures.
-      - name: Open or comment on issue on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          title="Refresh failed"
-          body="Run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          num=$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number')
-          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+  # A separate job so it also fires when the refresh job times out (cancelled), which a failure() step never sees.
+  notify:
+    needs: refresh
+    if: always()
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@15335284bae4b61bf3212f8d4fb349de39259eed
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.refresh.result }}
+      title: Refresh failed
