@@ -27,8 +27,9 @@ MAX_RETRY = 50
 # failure: no answer, 403, 429 or 5xx. A 404 is a dead link, retried but not counted.
 MAX_FETCH_FAILURES = 3
 # Fail when the newest decision on the listings is older than this. Since 2007 CBCA's longest gap between
-# decision dates is 38 days (checked 2026-12-05 on the 6,354 rows), so 60 means it stopped posting or froze.
-STALE_DAYS = 60
+# decision dates is 38 days (checked 2026-12-05 on the 6,354 rows). On 2026-12-27 the newest had been 61 days
+# old, and the limit was raised from 60 to 90: past that, it stopped posting or the listing froze.
+STALE_DAYS = 90
 OUT = build.OUT
 
 
