@@ -8,16 +8,15 @@
 # source doesn't define; the dictionary marks it.
 
 dataset = "abigailhaddad/cbca-decisions"
-card = "hf/README.md"  # the dataset card kept in this repo; `write` updates its data dictionary section
 
 [tables.decisions]
 file = "data/decisions.parquet"
 config = "default"
-grain = "One row per entry on one of CBCA's eight decision listing pages (https://www.cbca.gov/decisions/), after removing exact repeats on the same page. A PDF listed on two pages is a row on each."
+grain = "One row per entry on one of CBCA's eight decision lists (https://www.cbca.gov/decisions/), after removing exact repeats within a list. A PDF listed on two pages is a row on each."
 primary_key = "id"
 
 [tables.decisions.columns]
-id = "Stable key: the first 12 hex characters of the SHA-1 of listing page URL, decision URL, case number and decision date joined with `|`."
+id = "Stable key: the first 12 hex characters of the SHA-1 of the list's older listing page URL, decision URL, case number and decision date joined with `|`."
 board = "Always `CBCA`."
 case_type = "Which listing page the row is on, as a label: `Contract Disputes Act`, `Relocation`, `Travel`, `ISDA (Indian Self-Determination Act)`, `FEMA arbitration`, `FCIC (crop insurance)`, `Debt` or `Rate`."
 case_number = "The case number cell as listed, whitespace collapsed (e.g. `CBCA 8250, 8251`)."

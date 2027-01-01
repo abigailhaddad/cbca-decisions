@@ -18,38 +18,33 @@ configs:
 
 # CBCA decisions
 
-Every decision on the eight decision listings of the Civilian Board of Contract Appeals (https://www.cbca.gov/decisions/), with the text of each decision. One file, `data/decisions.parquet`: 6,354 rows. Not affiliated with CBCA and not an official record. Code and checks: https://github.com/abigailhaddad/cbca-decisions
+Every decision on the eight decision listings of the Civilian Board of Contract Appeals (https://www.cbca.gov/decisions/), with the text of each decision. One file, `data/decisions.parquet`: {{rows}} rows. Not affiliated with CBCA and not an official record. Code and checks: https://github.com/abigailhaddad/cbca-decisions
 
 ## As of
 
-The listing pages were read on 2026-11-15 at 05:22 UTC. The newest decision on them is dated 2026-10-27. The PDFs were downloaded between 05:23 and 13:42 UTC the same day. A daily job adds new entries after that (see the repo; it needs a token before it can upload).
+The newest decision in the file is dated {{newest}}. The newest download was on {{fetched}}. A daily job adds new entries and rebuilds the numbers on this card from the file.
 
 ## What a row is
 
 One entry on a listing page: decision date, case number, the party (appellant, claimant, applicant or petitioner), the judge, and the link to the decision. The Contract Disputes Act page also gives a type (Decision, Dismissal, Order) for decisions since 2015; the other pages have no type.
 
-| Listing page | Rows |
+CBCA has a second, newer copy of some listing pages (their names end in "26"). Both copies are read, and an entry on both is one row.
+
+| Case type | Rows |
 |---|---|
-| Contract Disputes Act | 3,651 |
-| Relocation | 1,159 |
-| Travel | 534 |
-| ISDA (Indian Self-Determination Act) | 498 |
-| FEMA arbitration | 359 |
-| FCIC (crop insurance) | 59 |
-| Debt | 54 |
-| Rate | 40 |
+{{case_types}}
 
-Dates run from 2002-04-25 to 2026-10-27. The six rows before 2007, when CBCA was created, are debt cases with GSBCA docket numbers on the Debt page.
+Dates run from {{oldest}} to {{newest}}. The {{before_2007}} rows before 2007, when CBCA was created, are debt cases with GSBCA docket numbers on the Debt page.
 
-A decision with several dockets is one row; `dockets` splits the case number ("CBCA 8250; CBCA 8251") and `docket_count` counts them. A PDF linked from two pages is a row on each, and `also_listed_on` names the other page. That's 8 rows (4 PDFs): two travel or relocation claims also listed on the Contract Disputes Act page, one decision covering a travel and a relocation docket, and CBCA 924-TRAV, whose travel-page link opens the CBCA 396 decision.
+A decision with several dockets is one row; `dockets` splits the case number ("CBCA 8250; CBCA 8251") and `docket_count` counts them. A PDF linked from two pages is a row on each, and `also_listed_on` names the other page. That's {{shared_rows}} rows ({{shared_pdfs}} PDFs).
 
 ## Columns
 
 `id` (stable key: listing page + link + case number + date), `board` (always CBCA), `case_type` (the listing page), `case_number`, `dockets`, `docket_count`, `party`, `party_role`, `judge`, `decision_type`, `decision_type_raw`, `decision_date`, `agency`, `agency_source`, `decision_url`, `file_format`, `listing_page`, `also_listed_on`, `pdf_pages`, `text_chars`, `text_status`, `date_in_text`, `docket_in_text`, `docket_in_file_name`, `text`, `fetched_at`.
 
-Everything up to `decision_url` except `agency` comes from the listing as printed, with two fixes: the misspellings "Decison" (9 rows) and "Decsion" (1) become "Decision" in `decision_type` (the original is in `decision_type_raw`), and a case number without a board prefix gets "CBCA". Judge names are as listed, misspellings included (Kullburg, Vergillo, Zischaku, Sten, one row with "Dismissal" in the judge column).
+Everything up to `decision_url` except `agency` comes from the listing as printed, with two fixes: the misspellings "Decison" and "Decsion" ({{type_fixes}} rows) become "Decision" in `decision_type` (the original is in `decision_type_raw`), and a case number without a board prefix gets "CBCA". Judge names are as listed, misspellings included (Kullburg, Vergillo, Zischaku, Sten, one row with "Dismissal" in the judge column).
 
-`agency` is not on the listing. It is read from the decision text: the Respondent in the caption (4,116 rows), or else the first "appearing for ..." or "counsel for ..." that names a federal body (2,159 rows, mostly travel, relocation and FEMA cases). It is uppercased and otherwise as written, so a typo in a decision ("FEDERAL CROUP INSURANCE CORPORATION") stays. 79 rows have no agency.
+`agency` is not on the listing. It is read from the decision text: the Respondent in the caption ({{agency_caption}} rows), or else the first "appearing for ..." or "counsel for ..." that names a federal body ({{agency_appearing}} rows, mostly travel, relocation and FEMA cases). It is uppercased and otherwise as written, so a typo in a decision ("FEDERAL CROUP INSURANCE CORPORATION") stays. {{agency_none}} rows have no agency.
 
 `text` is extracted from the PDF with pypdf. No OCR.
 
@@ -100,25 +95,22 @@ Non-null and non-blank are shares of the table's rows; non-blank also leaves out
 
 ## What was left out, and why
 
-- 7 rows that repeat another row on the same page exactly (same link, case number and date).
-- 1 row inside an HTML comment on the Contract Disputes Act page. It isn't shown on the live page, and it repeats a live row (CBCA 7767).
-- 4 placeholder rows reading "No Decision" (1 on FCIC, 3 on Rate) for years with nothing listed.
-- The predecessor boards (GSBCA and others) that CBCA links to but doesn't host, the 2000–2006 travel and relocation text files on the topic index, and anything not on the eight listing pages.
+- Rows that repeat another row of the same list exactly (same link, case number and date).
+- Rows inside HTML comments, which aren't shown on the live page, and placeholder rows reading "No Decision".
+- The predecessor boards (GSBCA and others) that CBCA links to but doesn't host, the 2000–2006 travel and relocation text files on the topic index, and anything not on the listing pages.
 - The Armed Services Board of Contract Appeals. asbca.mil answered every request, robots.txt included, with an Akamai "Access Denied" page on 2026-11-15.
 
 ## Text status
 
 | text_status | Rows |
 |---|---|
-| ok | 6,330 |
-| little or no text (likely scanned) | 18 |
-| partial (a page has no text, likely scanned) | 3 |
-| HTTP 404 | 2 |
-| no link on listing | 1 |
+{{text_status}}
 
-The two 404s are typos in the board's links. The working files are at https://www.cbca.gov/files/decisions/2022/VERGILIO_04-12-22_7322__JOSE_GARCIA%20(Dismissal).pdf (CBCA 7322, listed with a missing parenthesis) and https://www.cbca.gov/files/decisions/2020/VERGILIO_12-30-19_6531__FMS_INVESTMENT_CORPORATION.pdf (CBCA 6531, listed with a wrong relative path). The table keeps the listed link. CBCA 126-FCIC (June 11, 2008) has no link on the listing. One early decision (CBCA 2, June 1, 2007) is an HTML page, not a PDF; its text is the page's text.
+The table keeps the link as listed, even when it is broken.
 
-## Checks
+## Checks on the first build (2026-11-15, 6,354 rows)
+
+These were run once and aren't repeated by the daily job. The first build read only the older listing pages.
 
 **Rows against the listing HTML.** A separate regex count of date cells in the live HTML gives 6,361, the same as the parser's rows before removing the 7 repeats. Per page the counts match after the repeats. The listing HTML is hand-edited: 5 places where a missing `<tr>` ran two rows together were split back into 10 rows, and missing `</td>` tags are handled. No row failed to parse.
 
@@ -146,6 +138,6 @@ Debt: the report's resolved count includes voluntary dismissals (4 in each year)
 ## Caveats
 
 - No outcome field. Read the decision.
-- `agency` is read from the text, not given by the board; it is blank for 79 rows and can't be better than the caption.
+- `agency` is read from the text, not given by the board; it is blank for {{agency_none}} rows and can't be better than the caption.
 - Travel, relocation and debt rows name individual federal employees, as the board's listings do (recent ones by first name and initial).
 - A corrected listing entry comes in as a new row on the next refresh, and the old row stays until a full rebuild.

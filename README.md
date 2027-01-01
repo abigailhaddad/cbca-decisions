@@ -22,7 +22,7 @@ The Armed Services Board of Contract Appeals isn't here. asbca.mil answered ever
 
 ## Checks
 
-The dataset card (`hf/README.md`, also on Hugging Face) has the counts and how they reconcile. `checks/` holds the sample file (each sampled field compared to the live listing row and the re-downloaded PDF, with links) and the annual-report pages used for the fiscal-year comparison, and a pdftotext comparison of 60 PDFs.
+The dataset card on Hugging Face has the counts. The daily job builds it from `hf/card_template.md` and the data file (`src/card.py`). `checks/` holds the sample file (each sampled field compared to the live listing row and the re-downloaded PDF, with links) and the annual-report pages used for the fiscal-year comparison, and a pdftotext comparison of 60 PDFs.
 
 ## Data dictionary
 
@@ -31,7 +31,7 @@ The dataset card (`hf/README.md`, also on Hugging Face) has the counts and how t
     python src/data_docs.py fetch data   # download the current files from Hugging Face
     python src/data_docs.py write data   # write docs/data_dictionary.md
 
-`write` also updates the same section in `hf/README.md`, the dataset card kept in this repo; the card is still uploaded to Hugging Face by hand. `src/data_docs.py` stops with an error if a parquet column has no description in `docs/tables.toml` or a described column is gone, and the daily workflow runs that check too.
+The daily job puts the same dictionary in the dataset card. `src/data_docs.py` stops with an error if a parquet column has no description in `docs/tables.toml` or a described column is gone, and the daily workflow runs that check too.
 
 ## SQLite download
 
