@@ -14,8 +14,16 @@ from urllib.parse import quote, urljoin
 
 BASE = "https://www.cbca.gov/decisions/"
 
-# page file -> (case_type label, the heading the page uses for the party column)
+# page file -> case_type label. The "26" pages are newer copies that cbca.gov's home page links to; the board
+# stopped adding to the older page of the same kind in October 2026. Both are read. Newer pages come first, so
+# an entry on both is kept as the newer page has it.
 PAGES = {
+    "Cda26": "Contract Disputes Act",
+    "Fcic26": "FCIC (crop insurance)",
+    "Debt26": "Debt",
+    "Fema26": "FEMA arbitration",
+    "Isda26": "ISDA (Indian Self-Determination Act)",
+    "Rate26": "Rate",
     "cda-cases": "Contract Disputes Act",
     "fcic": "FCIC (crop insurance)",
     "Debt": "Debt",
@@ -25,6 +33,26 @@ PAGES = {
     "relocation": "Relocation",
     "travel": "Travel",
 }
+
+# newer page -> the page it copies. The pair is one list: same row ids, one row per entry.
+FAMILY = {"Cda26": "cda-cases", "Fcic26": "fcic", "Debt26": "Debt", "Fema26": "fema", "Isda26": "isda", "Rate26": "rate"}
+
+
+def family_url(listing_page):
+    name = listing_page.rsplit("/", 1)[-1].removesuffix(".html")
+    return BASE + FAMILY.get(name, name) + ".html"
+
+
+def unread_pages(home_html):
+    """Decision listing pages the home page links to that PAGES doesn't have, e.g. a future 'Travel27.html'."""
+    kinds = {FAMILY.get(p, p).split("-")[0].lower() for p in PAGES}
+    known = {p.lower() for p in PAGES}
+    out = set()
+    for name in re.findall(r"decisions/([A-Za-z0-9_-]+)\.html", COMMENT.sub("", home_html)):
+        m = re.match(r"([A-Za-z]+?)(?:-cases)?[_-]?\d*$", name)
+        if m and m.group(1).lower() in kinds and name.lower() not in known:
+            out.add(name)
+    return sorted(out)
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 TABLE = re.compile(r"<table[^>]*>(.*?)</table>", re.S | re.I)
@@ -115,7 +143,14 @@ def parse_page(page_html, page):
             if all(k.lower() == "h" for k, _ in cells):
                 header = [text(c) for _, c in cells]
                 continue
+            # Debt26 runs the header and the first row together (a missing <tr>)
+            lead = next(i for i, (k, _) in enumerate(cells) if k.lower() != "h")
+            if lead >= 4:
+                header, cells = [text(c) for _, c in cells[:lead]], cells[lead:]
             vals = [c for _, c in cells]
+            if len(vals) == 1 and re.match(r"no decisions?\b", text(vals[0]), re.I):
+                placeholders.append({"page": page, "year_heading": heading, "text": text(vals[0])})
+                continue
             if not any(text(v) for v in vals[:2]) and "no decision" in " ".join(text(v) for v in vals).lower():
                 placeholders.append({"page": page, "year_heading": heading, "text": " | ".join(text(v) for v in vals)})
                 continue

@@ -3,6 +3,8 @@
 ## What runs
 `.github/workflows/refresh.yml`, daily 11:25 UTC. It fetches CBCA's 8 decision listing pages, downloads the PDF of each entry that isn't in the Hugging Face table yet (one request a second), extracts the text with pypdf, and uploads `data/decisions.parquet` only if rows were added. No LLM, no OCR.
 
+Six of the lists also have a newer "26" page, linked from the cbca.gov home page. Both copies are read and an entry on both is kept once, also when the newer page rewrites its case number or renames its PDF. The run fails if the home page links a listing page of a known kind that isn't in `cbca.PAGES`.
+
 ## What you need
 - A repo secret `HF_TOKEN` with write access to `abigailhaddad/cbca-decisions`. Without it a run stops at once and fails (it used to skip the upload and stay green).
 - The explorer site is `configs/cbca.json` in the `dataset-explorer` repo, deployed to the Cloudflare Pages project `cbca-decisions`. It reads the parquet from Hugging Face when the page loads, so it never needs a refresh.

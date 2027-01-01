@@ -128,3 +128,34 @@ def test_refresh_stops_without_hf_token(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         refresh.main()
     assert "HF_TOKEN is not set" in str(e.value)
+
+
+def test_header_run_into_first_row_and_one_cell_placeholder():
+    page = ('<table><tr><th>Decision Date</th><th>Case Number</th><th>Petitioner</th><th>Judge</th>'
+            '<td>02/08/2007</td><td>CBCA 530-DBT</td><td><a href="a.pdf">D. H.</a></td><td>Borwick</td></tr>'
+            '<tr><td colspan="4">No decisions for 2025.</td></tr></table>')
+    rows, problems, skipped = cbca.parse_page(page, "Debt26")
+    assert [r["case_number"] for r in rows] == ["CBCA 530-DBT"] and not problems and len(skipped["placeholders"]) == 1
+
+
+def _page(*rows):
+    return "<table>" + "".join(f'<tr><td>{d}</td><td>{n}</td><td><a href="{u}">X</a></td><td>J</td></tr>' for d, n, u in rows) + "</table>"
+
+
+def test_older_and_newer_page_make_one_list():
+    old = _page(("01/05/2026", "CBCA 1", "a.pdf"), ("01/06/2026", "CCBCA 2", "b.pdf"), ("01/07/2026", "CBCA 3", "c(x.pdf"))
+    new = _page(("01/05/2026", "CBCA 1", "a.pdf"), ("01/06/2026", "CBCA 2", "b.pdf"), ("01/07/2026", "CBCA 3", "c(x).pdf"),
+                ("12/01/2026", "CBCA 4", "d.pdf"))
+    df, rep = build.listing_frame({"cda-cases": old, "Cda26": new})
+    assert sorted(df.case_number) == ["CBCA 1", "CBCA 2", "CBCA 3", "CBCA 4"] and rep["on_both_pages"] == 1
+    # ids match what the older page alone gave, so rows already held are not added again
+    held, _ = build.listing_frame({"cda-cases": old})
+    held["decision_date"] = pd.to_datetime(held.decision_date).dt.date   # as read back from the parquet
+    same = build.already_there(df.to_dict("records"), held.to_dict("records"))
+    new_rows = [n for n, i, s in zip(df.case_number, df.id, same) if i not in set(held.id) and not s]
+    assert new_rows == ["CBCA 4"]
+
+
+def test_unread_pages_on_home_page():
+    assert cbca.unread_pages('<a href="decisions/Cda26.html"></a><a href="decisions/fcic26.html"></a>') == []
+    assert cbca.unread_pages('<a href="decisions/Travel27.html"></a><a href="decisions/topicindex.html"></a>') == ["Travel27"]

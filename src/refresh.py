@@ -87,13 +87,14 @@ def main():
         sys.exit(f"STOP: {len(unread)} listing rows could not be read, e.g. {unread[0]}; nothing uploaded")
 
     # a listing page that suddenly parses to much less than we hold for it means the markup changed
-    held = old.groupby("listing_page").size()
-    got = live.groupby("listing_page").size()
+    held = old.groupby(old.listing_page.map(cbca.family_url)).size()
+    got = live.groupby(live.listing_page.map(cbca.family_url)).size()
     for lp, n in held.items():
         if got.get(lp, 0) < 0.9 * n:
             sys.exit(f"STOP: {lp} parsed to {got.get(lp, 0)} rows, table holds {n}; nothing uploaded")
 
-    new = live[~live["id"].isin(set(old["id"]))].copy()
+    same = build.already_there(live.to_dict("records"), old.to_dict("records"))
+    new = live[~live["id"].isin(set(old["id"])) & ~pd.Series(same, index=live.index)].copy()
     known_text = old[old.text_status.notna() & (old.text_status != "not fetched")].drop_duplicates("decision_url").set_index("decision_url")
     need = [u for u in new.decision_url.dropna().unique() if u not in known_text.index]
     print(f"live rows {len(live)}, held {len(old)}, new {len(new)}, PDFs to fetch {len(need)}")
@@ -125,6 +126,8 @@ def main():
         old.loc[redo, build.ENRICHED] = again_rows[build.ENRICHED]
     fixed = int(sum(1 for u in again if fetched[u][0].get("status") == 200))
     merged, added = merge(old, new)
+    home = crawl.get("https://www.cbca.gov/", s)
+    unknown = cbca.unread_pages(home.content.decode("utf-8", errors="replace")) if home.status_code == 200 else None
     merged = build.finish(merged)
     if len(merged) < len(old):
         sys.exit("STOP: would shrink the table; nothing uploaded")
@@ -155,6 +158,10 @@ def main():
     if failures > MAX_FETCH_FAILURES:
         sys.exit(f"FAILED: {failures} fetches got no answer, 403, 429 or 5xx (limit {MAX_FETCH_FAILURES}); "
                  "those rows are stored as HTTP errors and retried on the next run")
+    if unknown is None:
+        sys.exit(f"FAILED: HTTP {home.status_code} on the cbca.gov home page, so new listing pages weren't checked for")
+    if unknown:
+        sys.exit(f"FAILED: cbca.gov links decision pages that aren't read: {unknown}; add them to cbca.PAGES")
     if age > STALE_DAYS:
         sys.exit(f"FAILED: newest decision is {merged.decision_date.max()}, {age} days old (limit {STALE_DAYS}); "
                  "CBCA stopped posting or its listing is frozen")

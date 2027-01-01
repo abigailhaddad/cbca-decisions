@@ -29,7 +29,7 @@ TYPE_FIX = {"Decison": "Decision", "Decsion": "Decision"}
 
 
 def row_id(r):
-    k = "|".join([r["listing_page"], r["decision_url"] or "", r["case_number"], r["decision_date"] or ""])
+    k = "|".join([cbca.family_url(r["listing_page"]), r["decision_url"] or "", r["case_number"], r["decision_date"] or ""])
     return hashlib.sha1(k.encode()).hexdigest()[:12]
 
 
@@ -40,6 +40,30 @@ def docket_numbers(dockets):
 
 def has_number(nums, s):
     return bool(nums) and any(re.search(rf"(?<!\d){n}(?!\d)", s) for n in nums)
+
+
+def entry_keys(listing_page, decision_url, dockets, date):
+    """(same file, same case) keys for one entry within its list. dockets: the "; "-joined string."""
+    fam, date = cbca.family_url(listing_page), str(date)[:10]   # the stored table holds dates, a fresh parse strings
+    return (fam, date, decision_url), (fam, date, tuple(sorted(docket_numbers(dockets.split("; ")))))
+
+
+def already_there(rows, ref):
+    """Which of `rows` are an entry `ref` already has under a corrected case number or a renamed PDF: same list
+    and date, and either the same PDF, or the same case numbers with a PDF that `ref` has but `rows` no longer do.
+    Both are lists of dicts with listing_page, decision_url, dockets, decision_date."""
+    current = {r["decision_url"] for r in rows}
+    files, cases = set(), set()
+    for r in ref:
+        f, c = entry_keys(r["listing_page"], r["decision_url"], r["dockets"], r["decision_date"])
+        files.add(f)
+        if r["decision_url"] not in current:
+            cases.add(c)
+    out = []
+    for r in rows:
+        f, c = entry_keys(r["listing_page"], r["decision_url"], r["dockets"], r["decision_date"])
+        out.append(bool(r["decision_url"]) and (f in files or (bool(c[2]) and c in cases)))
+    return out
 
 
 def listing_frame(pages_html):
@@ -61,10 +85,20 @@ def listing_frame(pages_html):
         del r["year_heading"]
     df = pd.DataFrame(rows)
     df = df.astype(object).where(df.notna(), None)
+    # an entry on both the older and the newer page of a list is kept once, from the newer page
+    newer = df[df.listing_page.map(lambda u: u.rsplit("/", 1)[-1][:-5] in cbca.FAMILY)]
+    older_of_pair = df.listing_page.map(lambda u: u.rsplit("/", 1)[-1][:-5] in cbca.FAMILY.values())
+    on_newer = df.index[older_of_pair & df.id.isin(set(newer.id))]
+    df = df.drop(on_newer)
+    older = df[older_of_pair.reindex(df.index)]
+    renamed = older.index[already_there(older.to_dict("records"), newer.to_dict("records"))] if len(older) else []
+    replaced = df.loc[renamed, ["listing_page", "case_number", "decision_date", "party", "decision_url"]].to_dict("records")
+    df = df.drop(renamed)
     rep = df[df.duplicated("id", keep="first")]
     repeats = rep[["listing_page", "case_number", "decision_date", "party", "decision_url"]].to_dict("records")
     df = df.drop_duplicates("id", keep="first").reset_index(drop=True)
     return df, {"rows_parsed": len(rows), "exact_repeats_removed": len(repeats), "repeats": repeats,
+                "on_both_pages": len(on_newer), "older_page_variants": replaced,
                 "parse_problems": problems, "skipped": skipped}
 
 
